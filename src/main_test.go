@@ -33,6 +33,40 @@ func TestConfigParsing(t *testing.T) {
 	})
 }
 
+func TestConfigValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		criticals int32
+		highs     int32
+		wait      time.Duration
+		wantError string
+	}{
+		{name: "zero thresholds", wait: time.Second},
+		{name: "positive thresholds", criticals: 1, highs: 2, wait: time.Second},
+		{name: "negative critical threshold", criticals: -1, wait: time.Second, wantError: "max-criticals must be greater than or equal to 0"},
+		{name: "negative high threshold", highs: -1, wait: time.Second, wantError: "max-highs must be greater than or equal to 0"},
+		{name: "zero wait", wantError: "max-wait-time must be a positive duration"},
+		{name: "negative wait", wait: -time.Second, wantError: "max-wait-time must be a positive duration"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Config{
+				CriticalSeverityThreshold: tt.criticals,
+				HighSeverityThreshold:     tt.highs,
+				MaxWaitTime:               tt.wait,
+			}
+
+			err := c.validate()
+			if tt.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.wantError)
+			}
+		})
+	}
+}
+
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("BUILDKITE_JOB_ID", "job-id")
