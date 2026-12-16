@@ -70,6 +70,15 @@ runs:
         GOTEST_PACKAGES: "${{ inputs.gotest-packages }}"
         GOTEST_ARGUMENTS: "${{ inputs.gotest-arguments }}"
 
+    - name: Report total statement coverage
+      working-directory: '${{ inputs.working-directory }}'
+      shell: bash
+      run: |
+        coverage="$(go tool cover -func="${ARTIFACTS_DIR}/coverage.out" | awk '/^total:/ {print $NF}')"
+        printf 'Total Go statement coverage (all packages): %s\n\n' "${coverage}" | tee -a "${GITHUB_STEP_SUMMARY}"
+      env:
+        ARTIFACTS_DIR: "${{ steps.setup.outputs.artifacts-dir }}"
+
     - name: Process package exclusions
       working-directory: '${{ inputs.working-directory }}'
       shell: bash
