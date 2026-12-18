@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"strings"
@@ -213,7 +212,7 @@ func runCommand(ctx context.Context, pluginConfig Config, agent buildkite.Agent)
 
 	filename := fmt.Sprintf("result.%s.html", strings.TrimPrefix(imageDigest.Digest, "sha256:"))
 
-	err = os.WriteFile(filename, annotation, fs.ModePerm)
+	err = os.WriteFile(filename, annotation, 0o600)
 	if err != nil {
 		return runtimeerrors.NonFatal("could not write report artifact", err)
 	}
