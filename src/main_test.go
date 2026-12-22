@@ -33,6 +33,22 @@ func TestConfigParsing(t *testing.T) {
 	})
 }
 
+func TestErrorAnnotation(t *testing.T) {
+	const (
+		prefix = `<p>ECR scan results plugin <a href="#job-id">could not create a result</a> for the image: <code>`
+		suffix = `</code></p>`
+		image  = "123456789012.dkr.ecr.us-west-2.amazonaws.com/test-repo:latest"
+	)
+
+	t.Run("preserves valid image name", func(t *testing.T) {
+		assert.Equal(t, prefix+image+suffix, errorAnnotation("job-id", image))
+	})
+	t.Run("encodes repository as HTML text", func(t *testing.T) {
+		assert.Equal(t, prefix+"&lt;repo&gt;&amp;`&#13;&#10;&#10;name"+suffix,
+			errorAnnotation("job-id", "<repo>&`\r\n\nname"))
+	})
+}
+
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("BUILDKITE_JOB_ID", "job-id")

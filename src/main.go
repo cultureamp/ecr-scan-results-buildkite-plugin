@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"net/url"
 	"os"
@@ -80,13 +81,17 @@ func main() {
 			// Attempt to annotate the build with the issue, but it's OK if the
 			// annotation fails. We annotate to notify the user of the issue,
 			// otherwise it would be lost in the log.
-			annotation := fmt.Sprintf("ECR scan results plugin [could not create a result](%s) for the image: `%s`",
-				"#"+url.QueryEscape(pluginConfig.JobID),
-				pluginConfig.Repository,
-			)
-			_ = agent.Annotate(ctx, annotation, "error", hash(pluginConfig.Repository))
+			_ = agent.Annotate(ctx, errorAnnotation(pluginConfig.JobID, pluginConfig.Repository), "error", hash(pluginConfig.Repository))
 		}
 	}
+}
+
+func errorAnnotation(jobID, repository string) string {
+	// Keep the HTML block on one line so Markdown cannot end it early.
+	repositoryText := strings.NewReplacer("\r", "&#13;", "\n", "&#10;").Replace(template.HTMLEscapeString(repository))
+
+	return fmt.Sprintf(`<p>ECR scan results plugin <a href="#%s">could not create a result</a> for the image: <code>%s</code></p>`,
+		url.QueryEscape(jobID), repositoryText)
 }
 
 func runCommand(ctx context.Context, pluginConfig Config, agent buildkite.Agent) error {
