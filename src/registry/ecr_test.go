@@ -2,9 +2,14 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/smithy-go"
 	"github.com/hexops/autogold/v2"
@@ -41,8 +46,9 @@ func TestRegistryInfoFromURLSucceeds(t *testing.T) {
 			url:  "123456789012.dkr.ecr.us-west-2.amazonaws.com/test-repo:tagged@sha256:hash",
 			expected: autogold.Expect(ImageReference{
 				RegistryID: "123456789012", Region: "us-west-2",
-				Name: "test-repo",
-				Tag:  "tagged@sha256:hash",
+				Name:   "test-repo",
+				Digest: "sha256:hash",
+				Tag:    "tagged",
 			}),
 		},
 		{
@@ -71,6 +77,83 @@ func TestRegistryInfoFromURLFails(t *testing.T) {
 	require.ErrorContains(t, err, "invalid registry URL")
 
 	assert.Equal(t, ImageReference{}, info)
+}
+
+// describeImagesServer starts a fake ECR endpoint that records the image
+// identifiers sent to DescribeImages and responds with the given digest.
+func describeImagesServer(t *testing.T, digest string) (*RegistryScan, *[]map[string]string) {
+	t.Helper()
+
+	var requested []map[string]string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			ImageIDs []map[string]string `json:"imageIds"`
+		}
+
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Errorf("could not decode DescribeImages request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		requested = append(requested, input.ImageIDs...)
+
+		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		_, _ = io.WriteString(w, `{"imageDetails":[{"imageDigest":"`+digest+`"}]}`)
+	}))
+	t.Cleanup(server.Close)
+
+	client := ecr.New(ecr.Options{
+		Region:       "us-west-2",
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  aws.AnonymousCredentials{},
+	})
+
+	return &RegistryScan{Client: client}, &requested
+}
+
+func TestGetLabelDigest(t *testing.T) {
+	t.Run("Looks up a tagged image by its tag", func(t *testing.T) {
+		scan, requested := describeImagesServer(t, "sha256:resolved")
+
+		ref, err := ParseReferenceFromURL("123456789012.dkr.ecr.us-west-2.amazonaws.com/test-repo:latest")
+		require.NoError(t, err)
+
+		digestRef, err := scan.GetLabelDigest(t.Context(), ref)
+		require.NoError(t, err)
+
+		assert.Equal(t, []map[string]string{{"imageTag": "latest"}}, *requested)
+		assert.Equal(t, "sha256:resolved", digestRef.Digest)
+		assert.Empty(t, digestRef.Tag)
+	})
+
+	t.Run("Looks up an image pinned by digest by its digest", func(t *testing.T) {
+		scan, requested := describeImagesServer(t, "sha256:pinned")
+
+		ref, err := ParseReferenceFromURL("123456789012.dkr.ecr.us-west-2.amazonaws.com/test-repo@sha256:pinned")
+		require.NoError(t, err)
+
+		digestRef, err := scan.GetLabelDigest(t.Context(), ref)
+		require.NoError(t, err)
+
+		assert.Equal(t, []map[string]string{{"imageDigest": "sha256:pinned"}}, *requested)
+		assert.Equal(t, "sha256:pinned", digestRef.Digest)
+	})
+
+	t.Run("Looks up an image with tag and digest by its digest", func(t *testing.T) {
+		scan, requested := describeImagesServer(t, "sha256:pinned")
+
+		ref, err := ParseReferenceFromURL("123456789012.dkr.ecr.us-west-2.amazonaws.com/test-repo:latest@sha256:pinned")
+		require.NoError(t, err)
+
+		digestRef, err := scan.GetLabelDigest(t.Context(), ref)
+		require.NoError(t, err)
+
+		assert.Equal(t, []map[string]string{{"imageDigest": "sha256:pinned"}}, *requested)
+		assert.Equal(t, "sha256:pinned", digestRef.Digest)
+	})
 }
 
 func setupRetryTest(wrappedReturnValue bool, wrappedError error, retryPolicyFunc ...func(wrapped RetryPolicyFunc) RetryPolicyFunc) (func(*testing.T, bool), RetryPolicyFunc) {

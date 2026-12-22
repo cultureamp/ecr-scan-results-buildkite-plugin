@@ -15,7 +15,7 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-var registryImageExpr = regexp.MustCompile(`^(?P<registryId>[^.]+)\.dkr\.ecr\.(?P<region>[^.]+).amazonaws.com/(?P<repoName>[^:@]+)(?::(?P<tag>.+))?(?:@(?P<digest>.+))?$`)
+var registryImageExpr = regexp.MustCompile(`^(?P<registryId>[^.]+)\.dkr\.ecr\.(?P<region>[^.]+).amazonaws.com/(?P<repoName>[^:@]+)(?::(?P<tag>[^@]+))?(?:@(?P<digest>.+))?$`)
 
 type ImageReference struct {
 	// RegistryID is the AWS ECR account ID of the source registry.
@@ -125,14 +125,18 @@ func NewRegistryScan(config aws.Config) (*RegistryScan, error) {
 }
 
 // GetLabelDigest resolves a tag-based image reference to the equivalent
-// digest-based reference by looking up the image in ECR.
+// digest-based reference by looking up the image in ECR. When the reference
+// already includes a digest, the image is looked up by that digest instead.
 func (r *RegistryScan) GetLabelDigest(ctx context.Context, imageInfo ImageReference) (ImageReference, error) {
+	imageID := types.ImageIdentifier{ImageTag: &imageInfo.Tag}
+	if imageInfo.Digest != "" {
+		imageID = types.ImageIdentifier{ImageDigest: &imageInfo.Digest}
+	}
+
 	out, err := r.Client.DescribeImages(ctx, &ecr.DescribeImagesInput{
 		RegistryId:     &imageInfo.RegistryID,
 		RepositoryName: &imageInfo.Name,
-		ImageIds: []types.ImageIdentifier{
-			{ImageTag: &imageInfo.Tag},
-		},
+		ImageIds:       []types.ImageIdentifier{imageID},
 	}, func(o *ecr.Options) {
 		// ImageNotFoundException is retried because a freshly pushed image
 		// tag may not be immediately visible in DescribeImages.
