@@ -41,18 +41,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	if pluginConfig.CriticalSeverityThreshold < 0 {
-		buildkite.LogFailuref("max-criticals must be greater than or equal to 0")
-		os.Exit(1)
-	}
-
-	if pluginConfig.HighSeverityThreshold < 0 {
-		buildkite.LogFailuref("max-highs must be greater than or equal to 0")
-		os.Exit(1)
-	}
-
-	if pluginConfig.MaxWaitTime <= 0 {
-		buildkite.LogFailuref("max-wait-time must be a positive duration")
+	if err := pluginConfig.validate(); err != nil {
+		buildkite.LogFailuref("%s", err)
 		os.Exit(1)
 	}
 
@@ -86,6 +76,19 @@ func main() {
 			)
 			_ = agent.Annotate(ctx, annotation, "error", hash(pluginConfig.Repository))
 		}
+	}
+}
+
+func (c Config) validate() error {
+	switch {
+	case c.CriticalSeverityThreshold < 0:
+		return errors.New("max-criticals must be greater than or equal to 0")
+	case c.HighSeverityThreshold < 0:
+		return errors.New("max-highs must be greater than or equal to 0")
+	case c.MaxWaitTime <= 0:
+		return errors.New("max-wait-time must be a positive duration")
+	default:
+		return nil
 	}
 }
 
